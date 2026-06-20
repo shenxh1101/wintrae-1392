@@ -2,11 +2,13 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
+  ArrowRight,
   Users,
   RotateCcw,
   ChevronLeft,
   ChevronRight,
   Sparkles,
+  BookOpen,
 } from "lucide-react";
 import StatBar from "@/components/StatBar";
 import DialogueBubble from "@/components/DialogueBubble";
@@ -43,17 +45,6 @@ export default function Meeting() {
     [levelId]
   );
 
-  const firstNode = getFirstNodeByLevel(levelId || "");
-  const currentNodeId =
-    dialogueHistory.length > 0
-      ? dialogueHistory[dialogueHistory.length - 1].nextNodeId
-      : firstNode?.id;
-
-  const currentNode = useMemo(
-    () => (currentNodeId ? getDialogueNodeById(currentNodeId) : firstNode),
-    [currentNodeId, firstNode]
-  );
-
   const [showOptionHints, setShowOptionHints] = useState(false);
   const [selectedOptionIndex, setSelectedOptionIndex] = useState<number | null>(
     null
@@ -65,6 +56,39 @@ export default function Meeting() {
   const [activeHistoryIndex, setActiveHistoryIndex] = useState<number | null>(
     null
   );
+  const [justFinished, setJustFinished] = useState(false);
+
+  const firstNode = getFirstNodeByLevel(levelId || "");
+  const lastNextNodeId =
+    dialogueHistory.length > 0
+      ? dialogueHistory[dialogueHistory.length - 1].nextNodeId
+      : null;
+
+  const rawCurrentNode = useMemo(
+    () => {
+      if (activeHistoryIndex !== null) {
+        const entry = dialogueHistory[activeHistoryIndex];
+        return entry ? getDialogueNodeById(entry.nodeId) : null;
+      }
+      if (lastNextNodeId) {
+        return getDialogueNodeById(lastNextNodeId);
+      }
+      return firstNode;
+    },
+    [activeHistoryIndex, lastNextNodeId, firstNode, dialogueHistory]
+  );
+
+  const isMeetingEnded = useMemo(() => {
+    if (!rawCurrentNode) return false;
+    if (rawCurrentNode.isEnding) return true;
+    if (!rawCurrentNode.options || rawCurrentNode.options.length === 0) return true;
+    return false;
+  }, [rawCurrentNode]);
+
+  const currentNode = useMemo(() => {
+    if (isMeetingEnded && activeHistoryIndex === null) return null;
+    return rawCurrentNode;
+  }, [rawCurrentNode, isMeetingEnded, activeHistoryIndex]);
 
   const participantsMap = useMemo(() => {
     const m: Record<string, Participant> = {};
@@ -83,6 +107,35 @@ export default function Meeting() {
   useEffect(() => {
     scrollToBottom();
   }, [dialogueHistory, showFeedback, showOptionHints]);
+
+  const handleFinishMeeting = () => {
+    setJustFinished(false);
+    if (levelId) {
+      markLevelCompleted(levelId);
+    }
+    setTimeout(() => {
+      navigate(`/review/${levelId}`);
+    }, 300);
+  };
+
+  const handleReplayNode = (historyIndex: number) => {
+    resetToNode(historyIndex);
+    setActiveHistoryIndex(null);
+    setJustFinished(false);
+  };
+
+  useEffect(() => {
+    if (isMeetingEnded && dialogueHistory.length > 0) {
+      if (justFinished) {
+        const timer = setTimeout(() => {
+          handleFinishMeeting();
+        }, 500);
+        return () => clearTimeout(timer);
+      } else if (activeHistoryIndex === null) {
+        setActiveHistoryIndex(dialogueHistory.length - 1);
+      }
+    }
+  }, [isMeetingEnded, dialogueHistory.length, activeHistoryIndex, justFinished]);
 
   const handleSelectOption = (option: DialogueOption, index: number) => {
     setSelectedOptionIndex(index);
@@ -133,24 +186,12 @@ export default function Meeting() {
       setFeedbackOption(null);
       setSelectedOptionIndex(null);
 
-      if (!option.nextNodeId) {
-        handleFinishMeeting();
+      const nextNode = option.nextNodeId ? getDialogueNodeById(option.nextNodeId) : null;
+      const isEnding = !nextNode || nextNode.isEnding || !nextNode.options || nextNode.options.length === 0;
+      if (isEnding) {
+        setJustFinished(true);
       }
     }, 2200);
-  };
-
-  const handleFinishMeeting = () => {
-    if (levelId) {
-      markLevelCompleted(levelId);
-    }
-    setTimeout(() => {
-      navigate(`/review/${levelId}`);
-    }, 800);
-  };
-
-  const handleReplayNode = (historyIndex: number) => {
-    resetToNode(historyIndex);
-    setActiveHistoryIndex(null);
   };
 
   if (!level) {
@@ -207,35 +248,35 @@ export default function Meeting() {
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
-              {dialogueHistory.length > 1 && (
+            <div className="flex items-center gap-2 flex-wrap">
+              {dialogueHistory.length > 0 && (
                 <div className="flex items-center gap-1 bg-white border border-primary-200 rounded-xl overflow-hidden">
                   <button
                     onClick={() =>
                       setActiveHistoryIndex((prev) =>
                         prev === null
-                          ? dialogueHistory.length - 2
+                          ? dialogueHistory.length - 1
                           : Math.max(0, prev - 1)
                       )
                     }
                     className="p-2 hover:bg-primary-50 transition-colors text-primary-600"
-                    title="查看历史节点"
+                    title="上一节点"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
-                  <span className="text-xs px-2 text-primary-600 min-w-[80px] text-center">
+                  <span className="text-xs px-2 text-primary-600 min-w-[100px] text-center">
                     {activeHistoryIndex !== null
-                      ? `节点 ${activeHistoryIndex + 1}`
+                      ? `节点 ${activeHistoryIndex + 1} / ${dialogueHistory.length}`
                       : "历史记录"}
                   </span>
                   <button
                     onClick={() =>
                       setActiveHistoryIndex((prev) =>
-                        prev === null ? prev : Math.min(dialogueHistory.length - 2, prev + 1)
+                        prev === null ? prev : Math.min(dialogueHistory.length - 1, prev + 1)
                       )
                     }
                     className="p-2 hover:bg-primary-50 transition-colors text-primary-600"
-                    title="查看历史节点"
+                    title="下一节点"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
@@ -243,13 +284,33 @@ export default function Meeting() {
               )}
 
               {activeHistoryIndex !== null && (
-                <button
-                  onClick={() => handleReplayNode(activeHistoryIndex)}
-                  className="btn-outline inline-flex items-center gap-2 px-4 py-2 text-sm"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>从该节点重玩</span>
-                </button>
+                <>
+                  <button
+                    onClick={() => handleReplayNode(activeHistoryIndex)}
+                    className="btn-outline inline-flex items-center gap-2 px-4 py-2 text-sm"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>从该节点重玩</span>
+                  </button>
+                  {!isMeetingEnded && (
+                    <button
+                      onClick={() => setActiveHistoryIndex(null)}
+                      className="btn-primary inline-flex items-center gap-2 px-4 py-2 text-sm"
+                    >
+                      <ArrowRight className="w-4 h-4" />
+                      <span>返回当前</span>
+                    </button>
+                  )}
+                  {isMeetingEnded && (
+                    <button
+                      onClick={() => navigate(`/review/${levelId}`)}
+                      className="btn-primary inline-flex items-center gap-2 px-4 py-2 text-sm"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      <span>返回复盘</span>
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -299,7 +360,7 @@ export default function Meeting() {
             </div>
 
             {dialogueHistory.map((entry, i) => {
-              if (activeHistoryIndex !== null && i > activeHistoryIndex) {
+              if (activeHistoryIndex !== null && i >= activeHistoryIndex) {
                 return null;
               }
               const node = getDialogueNodeById(entry.nodeId);
@@ -346,7 +407,7 @@ export default function Meeting() {
               );
             })}
 
-            {activeHistoryIndex === null && currentNode && (
+            {activeHistoryIndex === null && currentNode && currentNode.options && currentNode.options.length > 0 && (
               <div className="animate-fade-in">
                 {(() => {
                   const participant = participantsMap[currentNode.speaker];
@@ -364,10 +425,68 @@ export default function Meeting() {
                 })()}
               </div>
             )}
+
+            {activeHistoryIndex !== null && (() => {
+              const entry = dialogueHistory[activeHistoryIndex];
+              if (!entry) return null;
+              const node = getDialogueNodeById(entry.nodeId);
+              const option = node?.options?.find((o) => o.id === entry.optionId);
+              const participant = node ? participantsMap[node.speaker] : undefined;
+              return (
+                <div className="animate-fade-in">
+                  {node && participant && (
+                    <DialogueBubble
+                      speaker={node.speaker}
+                      speakerName={participant.name}
+                      speakerAvatar={participant.avatar}
+                      content={node.content}
+                      timingHint={node.timingHint}
+                    />
+                  )}
+                  {option && (
+                    <DialogueBubble
+                      speaker="colleague"
+                      speakerName="你"
+                      speakerAvatar="🧑‍💼"
+                      content={option.label}
+                      isPlayer
+                    />
+                  )}
+                  {entry.feedback && (
+                    <div className="ml-16 mb-5 p-4 rounded-xl bg-accent-500/10 border border-accent-300/40 animate-fade-in">
+                      <div className="flex items-start gap-2">
+                        <Sparkles className="w-4 h-4 flex-shrink-0 mt-0.5 text-accent-500" />
+                        <div>
+                          <div className="text-xs font-semibold text-accent-700 mb-1">
+                            当时的反馈
+                          </div>
+                          <p className="text-sm text-accent-800 leading-relaxed">
+                            {entry.feedback}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  <div className="ml-16 mb-6 p-4 rounded-xl bg-primary-700/5 border border-primary-200/60 animate-fade-in">
+                    <div className="flex items-start gap-2">
+                      <RotateCcw className="w-4 h-4 flex-shrink-0 mt-0.5 text-primary-500" />
+                      <div>
+                        <div className="text-xs font-semibold text-primary-600 mb-1">
+                          想试试不同的选择？
+                        </div>
+                        <p className="text-sm text-primary-700 leading-relaxed">
+                          点击下方「从该节点重玩」按钮，看看不同的回应会带来什么结果。
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
 
-        {activeHistoryIndex === null && currentNode && (
+        {activeHistoryIndex === null && currentNode && currentNode.options && currentNode.options.length > 0 && (
           <div className="sticky bottom-0 z-10 bg-gradient-to-t from-white via-white to-white/95 border-t border-primary-100">
             <div className="container mx-auto px-6 py-6 max-w-4xl">
               <div className="text-xs font-semibold text-primary-500 mb-3 uppercase tracking-wider">
@@ -390,6 +509,56 @@ export default function Meeting() {
                     showHint={showOptionHints}
                   />
                 ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeHistoryIndex !== null && (
+          <div className="sticky bottom-0 z-10 bg-gradient-to-t from-primary-700 via-primary-700 to-primary-700/95 border-t border-primary-600 text-white">
+            <div className="container mx-auto px-6 py-5 max-w-4xl">
+              <div className="flex items-center justify-between gap-4 flex-wrap">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center">
+                    <BookOpen className="w-5 h-5 text-accent-300" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-semibold text-accent-300">
+                      历史查看模式
+                    </div>
+                    <div className="text-xs text-white/70">
+                      {isMeetingEnded
+                        ? "会议已结束，浏览历史节点或从任一节点重玩"
+                        : "正在查看历史节点，可返回当前或从该节点重玩"}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => handleReplayNode(activeHistoryIndex)}
+                    className="px-4 py-2.5 rounded-xl bg-accent-500 hover:bg-accent-400 text-white text-sm font-medium transition-colors inline-flex items-center gap-2"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    从该节点重玩
+                  </button>
+                  {isMeetingEnded ? (
+                    <button
+                      onClick={() => navigate(`/review/${levelId}`)}
+                      className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-medium transition-colors inline-flex items-center gap-2"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      返回复盘
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => setActiveHistoryIndex(null)}
+                      className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-medium transition-colors inline-flex items-center gap-2"
+                    >
+                      <ArrowRight className="w-4 h-4" />
+                      返回当前
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>

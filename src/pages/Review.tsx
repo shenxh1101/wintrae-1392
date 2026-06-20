@@ -39,6 +39,8 @@ export default function Review() {
     completedLevels,
     currentLevelId,
     resetGame,
+    resetLevel,
+    setCurrentLevel,
     setReviewResult: setStoreReviewResult,
     reviewResult: storedReviewResult,
   } = useGameStore();
@@ -442,17 +444,23 @@ export default function Review() {
           </h3>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <button
-              onClick={() => navigate(`/meeting/${levelId}`)}
+              onClick={() => {
+                resetLevel();
+                navigate(`/task-board/${levelId}`);
+              }}
               className="p-5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 transition-all text-left group"
             >
               <RotateCcw className="w-7 h-7 text-accent-300 mb-3 group-hover:rotate-180 transition-transform duration-500" />
               <div className="font-semibold text-white mb-1">重玩本关</div>
-              <div className="text-xs text-white/70">回顾会议场景，尝试不同选择</div>
+              <div className="text-xs text-white/70">回到任务看板，重新开始本关</div>
             </button>
 
             {hasNextLevel && nextLevel && (
               <button
-                onClick={() => navigate(`/task-board/${nextLevel.id}`)}
+                onClick={() => {
+                  setCurrentLevel(nextLevel.id);
+                  navigate(`/task-board/${nextLevel.id}`);
+                }}
                 className="p-5 rounded-xl bg-accent-500 hover:bg-accent-400 transition-all text-left shadow-xl"
               >
                 <ChevronRight className="w-7 h-7 text-white mb-3" />
